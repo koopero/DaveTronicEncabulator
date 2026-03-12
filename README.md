@@ -1,43 +1,31 @@
-# Astro Starter Kit: Minimal
+# DaveTronic Encabulator
 
-```sh
-npm create astro@latest -- --template minimal
-```
+This project is intended as a demonstration of vide code project setup and usage of the openai api. It should:
 
-> 🧑‍🚀 **Seasoned astronaut?** Delete this file. Have fun!
+- Introduce high-level tooling (Astro+) for practical usage
+- Provide legible demostration of 3 functions for AI API access:
+  - Text completion
+  - Zod structured rows with subject, fact, confidence.
+  - Tool calls to report_fact, flag_disruption 
+- Scaffold future endevours 
 
-## 🚀 Project Structure
+App loop is this:
+- Validity of openai key is checked.
+- User selects "Subject" from drop-down or input
+- User pastes or types "Input" in textarea
+- User selects one of 3 functions
+- Function is called with log and spinner 
+  - Facts are deduced about subject
+- Output is appended to output area. 
 
-Inside of your Astro project, you'll see the following folders and files:
+Constraints
 
-```text
-/
-├── public/
-├── src/
-│   └── pages/
-│       └── index.astro
-└── package.json
-```
+- Build with astro
+- Get openai key from dotenv
+- Provide legible explainations for code
+- Use sweet, tiki vapour wave styling, with LOTs of lasers and 
+- Use react for logic
+- Keep core legible functions are seperate files
+- Persist with local storage. Provide clear button.
 
-Astro looks for `.astro` or `.md` files in the `src/pages/` directory. Each page is exposed as a route based on its file name.
 
-There's nothing special about `src/components/`, but that's where we like to put any Astro/React/Vue/Svelte/Preact components.
-
-Any static assets, like images, can be placed in the `public/` directory.
-
-## 🧞 Commands
-
-All commands are run from the root of the project, from a terminal:
-
-| Command                   | Action                                           |
-| :------------------------ | :----------------------------------------------- |
-| `npm install`             | Installs dependencies                            |
-| `npm run dev`             | Starts local dev server at `localhost:4321`      |
-| `npm run build`           | Build your production site to `./dist/`          |
-| `npm run preview`         | Preview your build locally, before deploying     |
-| `npm run astro ...`       | Run CLI commands like `astro add`, `astro check` |
-| `npm run astro -- --help` | Get help using the Astro CLI                     |
-
-## 👀 Want to learn more?
-
-Feel free to check [our documentation](https://docs.astro.build) or jump into our [Discord server](https://astro.build/chat).
