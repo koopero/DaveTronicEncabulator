@@ -1,0 +1,234 @@
+import type { APIRoute } from "astro";
+
+type Mode = "text" | "facts" | "tools";
+
+type FactRow = {
+	subject: string;
+	fact: string;
+	confidence: number;
+};
+
+type ToolCall = {
+	tool: string;
+	args: Record<string, unknown>;
+};
+
+const SYSTEM_PROMPT = `You are the DaveTronic Encabulator. Speak in concise, clear language, keeping answers vivid yet readable. Subjects are playful and neon. Avoid overlong prose.`;
+
+export const prerender = false;
+
+const json = (data: unknown, status = 200) =>
+	new Response(JSON.stringify(data), {
+		status,
+		headers: { "Content-Type": "application/json" },
+	});
+
+const isMode = (value: unknown): value is Mode =>
+	value === "text" || value === "facts" || value === "tools";
+
+export const POST: APIRoute = async ({ request }) => {
+	let payload: { subject?: string; input?: string; mode?: Mode };
+
+	try {
+		payload = await request.json();
+	} catch (err) {
+		return json({ ok: false, message: "Invalid JSON body" }, 400);
+	}
+
+	const subject = payload.subject?.toString().trim();
+	const input = payload.input?.toString().trim();
+	const mode = payload.mode;
+
+	if (!subject || !input || !isMode(mode)) {
+		return json({ ok: false, message: "Subject, input, and mode are required." }, 400);
+	}
+
+	const key = import.meta.env.OPENAI_API_KEY;
+
+	if (!key) {
+		return json({ ok: true, source: "simulator", data: buildMock(mode, subject, input) });
+	}
+
+	try {
+		const data = await runOpenAI({ key, subject, input, mode });
+		return json({ ok: true, source: "openai", data });
+	} catch (err) {
+		console.error("OpenAI call failed", err);
+		return json(
+			{ ok: false, message: "AI request failed. Check server logs for details." },
+			500
+		);
+	}
+};
+
+async function runOpenAI({
+	key,
+	subject,
+	input,
+	mode,
+}: {
+	key: string;
+	subject: string;
+	input: string;
+	mode: Mode;
+}): Promise<{ mode: Mode; text?: string; facts?: FactRow[]; tools?: ToolCall[] }> {
+	const messages = [
+		{ role: "system", content: SYSTEM_PROMPT },
+		{ role: "user", content: buildPrompt(mode, subject, input) },
+	];
+
+	const body: Record<string, unknown> = {
+		model: "gpt-4o-mini",
+		messages,
+		temperature: mode === "facts" ? 0 : 0.6,
+	};
+
+	const response = await fetch("https://api.openai.com/v1/chat/completions", {
+		method: "POST",
+		headers: {
+			Authorization: `Bearer ${key}`,
+			"Content-Type": "application/json",
+		},
+		body: JSON.stringify(body),
+	});
+
+	if (!response.ok) {
+		const text = await response.text();
+		throw new Error(`OpenAI error ${response.status}: ${text}`);
+	}
+
+	const data = await response.json();
+	const content: string = data?.choices?.[0]?.message?.content ?? "";
+
+	return normalizeResponse(mode, content || "", subject);
+}
+
+function buildPrompt(mode: Mode, subject: string, input: string) {
+	if (mode === "facts") {
+		return `Subject: ${subject}\nInput: ${input}\nReturn ONLY JSON for an array of objects with subject, fact, confidence (0-1). Avoid prose.`;
+	}
+
+	if (mode === "tools") {
+		return `Subject: ${subject}\nInput: ${input}\nReturn ONLY JSON array of tool calls. Tools: report_fact({subject, fact, confidence:0-1}) or flag_disruption({subject, reason}). Keep 2-4 calls.`;
+	}
+
+	return `Subject: ${subject}\nInput: ${input}\nProvide a short, vivid completion (2-4 sentences).`;
+}
+
+function normalizeResponse(mode: Mode, content: string, subject: string) {
+	if (mode === "text") {
+		return { mode, text: content.trim() || "No content returned." };
+	}
+
+	if (mode === "facts") {
+		const facts = parseFacts(content, subject);
+		return { mode, facts };
+	}
+
+	const tools = parseTools(content, subject);
+	return { mode, tools };
+}
+
+function extractJson(text: string) {
+	const block = text.match(/```json\s*([\s\S]*?)```/i);
+	if (block) return block[1];
+	return text.trim();
+}
+
+function parseFacts(content: string, subject: string): FactRow[] {
+	const raw = extractJson(content);
+	try {
+		const parsed = JSON.parse(raw);
+		const arr = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.facts) ? parsed.facts : [];
+		return arr
+			.map((item) => ({
+				subject: String(item.subject ?? subject),
+				fact: String(item.fact ?? item.detail ?? ""),
+				confidence: clamp(Number(item.confidence ?? 0.66), 0, 1),
+			}))
+			.filter((row) => row.fact);
+	} catch (err) {
+		console.warn("Failed to parse facts", err);
+		return buildMock("facts", subject, content).facts ?? [];
+	}
+}
+
+function parseTools(content: string, subject: string): ToolCall[] {
+	const raw = extractJson(content);
+	try {
+		const parsed = JSON.parse(raw);
+		const arr = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.calls) ? parsed.calls : [];
+		return arr
+			.map((item) => ({
+				tool: String(item.tool ?? item.name ?? "report_fact"),
+				args: typeof item.args === "object" && item.args ? item.args : item.payload ?? {},
+			}))
+			.map((item) => ({
+				...item,
+				args: {
+					subject: item.args.subject ?? subject,
+					fact: item.args.fact ?? item.args.detail,
+					confidence: clamp(Number(item.args.confidence ?? 0.7), 0, 1),
+					reason: item.args.reason,
+				},
+			}))
+			.filter((item) => Object.keys(item.args).length > 0);
+	} catch (err) {
+		console.warn("Failed to parse tools", err);
+		return buildMock("tools", subject, content).tools ?? [];
+	}
+}
+
+function clamp(value: number, min: number, max: number) {
+	return Math.min(Math.max(value, min), max);
+}
+
+function buildMock(mode: Mode, subject: string, input: string) {
+	if (mode === "text") {
+		return {
+			mode,
+			text: `(${subject}) ${input} — neon simulated response with synth warmth.`,
+		};
+	}
+
+	if (mode === "facts") {
+		const base: FactRow[] = [
+			{
+				subject,
+				fact: "Lasers are tuned to a velvet wavelength for maximum tiki glow.",
+				confidence: 0.78,
+			},
+			{
+				subject,
+				fact: "Ambient reverb is routed through a coconut-shell chorus pedal.",
+				confidence: 0.72,
+			},
+			{
+				subject,
+				fact: "Audience feedback loops are stored in phosphor-lined cache banks.",
+				confidence: 0.69,
+			},
+		];
+		return { mode, facts: base };
+	}
+
+	const tools: ToolCall[] = [
+		{
+			tool: "report_fact",
+			args: {
+				subject,
+				fact: "Signal stabilized with beryllium harmonics after input scan.",
+				confidence: 0.75,
+			},
+		},
+		{
+			tool: "flag_disruption",
+			args: {
+				subject,
+				reason: "Detected rogue maracas desyncing the vaporwave metronome.",
+			},
+		},
+	];
+
+	return { mode, tools };
+}

@@ -1,5 +1,5 @@
 ---
-
+import Encabulator from "../components/Encabulator";
 ---
 
 <html lang="en">
@@ -9,9 +9,61 @@
 		<link rel="icon" href="/favicon.ico" />
 		<meta name="viewport" content="width=device-width" />
 		<meta name="generator" content={Astro.generator} />
-		<title>Astro</title>
+		<title>DaveTronic Encabulator</title>
 	</head>
-	<body>
-		<h1>Astro</h1>
+	<body class="page-shell">
+		<main>
+			<Encabulator client:load />
+		</main>
 	</body>
+
+<style>
+	:root {
+		color-scheme: dark;
+		--bg: radial-gradient(circle at 20% 20%, rgba(120, 87, 255, 0.4), transparent 25%),
+			radial-gradient(circle at 80% 10%, rgba(0, 255, 200, 0.35), transparent 20%),
+			radial-gradient(circle at 50% 80%, rgba(255, 117, 209, 0.35), transparent 30%),
+			linear-gradient(135deg, #0f1729, #0a0f1d);
+		--panel: rgba(15, 23, 42, 0.7);
+		--panel-strong: rgba(25, 33, 60, 0.9);
+		--accent: #71f7d5;
+		--accent-2: #ff7ee2;
+		--text: #e4ecff;
+		--muted: #9fb3d9;
+		--border: rgba(255, 255, 255, 0.08);
+		font-family: "Inter", system-ui, -apple-system, sans-serif;
+	}
+
+	* {
+		box-sizing: border-box;
+	}
+
+	body.page-shell {
+		margin: 0;
+		min-height: 100vh;
+		background: var(--bg);
+		color: var(--text);
+		padding: 32px;
+	}
+
+	main {
+		max-width: 1100px;
+		margin: 0 auto;
+		background: var(--panel);
+		backdrop-filter: blur(12px) saturate(140%);
+		border: 1px solid var(--border);
+		border-radius: 20px;
+		padding: 32px;
+		box-shadow: 0 25px 70px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.05);
+	}
+
+	@media (max-width: 720px) {
+		body.page-shell {
+			padding: 16px;
+		}
+		main {
+			padding: 20px;
+		}
+	}
+</style>
 </html>
