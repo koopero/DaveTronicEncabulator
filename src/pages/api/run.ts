@@ -13,7 +13,7 @@ type ToolCall = {
 	args: Record<string, unknown>;
 };
 
-const SYSTEM_PROMPT = `You are the DaveTronic Encabulator. Speak in concise, clear language, keeping answers vivid yet readable. Subjects are playful and neon. Avoid overlong prose.`;
+const SYSTEM_PROMPT = `You analyze the user's input. Be concise, literal, and grounded in the provided text. Do not invent facts, causes, events, or context that are not supported by the input. If something is uncertain, say so plainly.`;
 
 export const prerender = false;
 
@@ -80,7 +80,7 @@ async function runOpenAI({
 	const body: Record<string, unknown> = {
 		model: "gpt-4o-mini",
 		messages,
-		temperature: mode === "facts" ? 0 : 0.6,
+		temperature: 0,
 	};
 
 	const response = await fetch("https://api.openai.com/v1/chat/completions", {
@@ -100,22 +100,22 @@ async function runOpenAI({
 	const data = await response.json();
 	const content: string = data?.choices?.[0]?.message?.content ?? "";
 
-	return normalizeResponse(mode, content || "", subject);
+	return normalizeResponse(mode, content || "", subject, input);
 }
 
 function buildPrompt(mode: Mode, subject: string, input: string) {
 	if (mode === "facts") {
-		return `Subject: ${subject}\nInput: ${input}\nReturn ONLY JSON for an array of objects with subject, fact, confidence (0-1). Avoid prose.`;
+		return `Subject: ${subject}\nInput: ${input}\nExtract only explicit claims or directly supported inferences from the input. Return ONLY JSON for an array of objects with subject, fact, confidence (0-1). Do not add speculative or decorative facts.`;
 	}
 
 	if (mode === "tools") {
-		return `Subject: ${subject}\nInput: ${input}\nReturn ONLY JSON array of tool calls. Tools: report_fact({subject, fact, confidence:0-1}) or flag_disruption({subject, reason}). Keep 2-4 calls.`;
+		return `Subject: ${subject}\nInput: ${input}\nReturn ONLY JSON array of tool calls. Each item must include tool and args. Tools: report_fact({subject, fact, confidence:0-1}) for explicit observations or directly supported inferences, and flag_disruption({subject, reason}) only when the input indicates a problem, contradiction, interruption, or anomaly. Every report_fact call must include a non-empty fact. Every flag_disruption call must include a non-empty reason. Do not invent issues. Keep 1-4 calls.`;
 	}
 
-	return `Subject: ${subject}\nInput: ${input}\nProvide a short, vivid completion (2-4 sentences).`;
+	return `Subject: ${subject}\nInput: ${input}\nProvide a short interpretation of what the input says about the subject. Use 1-3 sentences. Stay literal and avoid embellishment.`;
 }
 
-function normalizeResponse(mode: Mode, content: string, subject: string) {
+function normalizeResponse(mode: Mode, content: string, subject: string, input: string) {
 	if (mode === "text") {
 		return { mode, text: content.trim() || "No content returned." };
 	}
@@ -125,7 +125,7 @@ function normalizeResponse(mode: Mode, content: string, subject: string) {
 		return { mode, facts };
 	}
 
-	const tools = parseTools(content, subject);
+	const tools = parseTools(content, subject, input);
 	return { mode, tools };
 }
 
@@ -153,29 +153,25 @@ function parseFacts(content: string, subject: string): FactRow[] {
 	}
 }
 
-function parseTools(content: string, subject: string): ToolCall[] {
+function parseTools(content: string, subject: string, input: string): ToolCall[] {
 	const raw = extractJson(content);
 	try {
 		const parsed = JSON.parse(raw);
 		const arr = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.calls) ? parsed.calls : [];
-		return arr
+		const normalized = arr
 			.map((item) => ({
 				tool: String(item.tool ?? item.name ?? "report_fact"),
 				args: typeof item.args === "object" && item.args ? item.args : item.payload ?? {},
 			}))
 			.map((item) => ({
-				...item,
-				args: {
-					subject: item.args.subject ?? subject,
-					fact: item.args.fact ?? item.args.detail,
-					confidence: clamp(Number(item.args.confidence ?? 0.7), 0, 1),
-					reason: item.args.reason,
-				},
+				tool: item.tool,
+				args: normalizeToolArgs(item.tool, item.args, subject, input),
 			}))
-			.filter((item) => Object.keys(item.args).length > 0);
+			.filter((item) => isUsefulToolCall(item));
+		return normalized.length ? normalized : buildMock("tools", subject, input).tools ?? [];
 	} catch (err) {
 		console.warn("Failed to parse tools", err);
-		return buildMock("tools", subject, content).tools ?? [];
+		return buildMock("tools", subject, input).tools ?? [];
 	}
 }
 
@@ -184,51 +180,95 @@ function clamp(value: number, min: number, max: number) {
 }
 
 function buildMock(mode: Mode, subject: string, input: string) {
+	const sentences = splitSentences(input);
+	const cleanFacts = sentences.length ? sentences : [input.trim()];
+
 	if (mode === "text") {
 		return {
 			mode,
-			text: `(${subject}) ${input} — neon simulated response with synth warmth.`,
+			text: `${subject}: ${summarizeInput(input)}`,
 		};
 	}
 
 	if (mode === "facts") {
-		const base: FactRow[] = [
-			{
+		return {
+			mode,
+			facts: cleanFacts.slice(0, 4).map((fact) => ({
 				subject,
-				fact: "Lasers are tuned to a velvet wavelength for maximum tiki glow.",
-				confidence: 0.78,
-			},
-			{
-				subject,
-				fact: "Ambient reverb is routed through a coconut-shell chorus pedal.",
-				confidence: 0.72,
-			},
-			{
-				subject,
-				fact: "Audience feedback loops are stored in phosphor-lined cache banks.",
-				confidence: 0.69,
-			},
-		];
-		return { mode, facts: base };
+				fact,
+				confidence: 0.95,
+			})),
+		};
 	}
 
-	const tools: ToolCall[] = [
-		{
-			tool: "report_fact",
-			args: {
-				subject,
-				fact: "Signal stabilized with beryllium harmonics after input scan.",
-				confidence: 0.75,
-			},
+	const tools: ToolCall[] = cleanFacts.slice(0, 3).map((fact) => ({
+		tool: "report_fact",
+		args: {
+			subject,
+			fact,
+			confidence: 0.95,
 		},
-		{
+	}));
+
+	if (looksDisruptive(input)) {
+		tools.push({
 			tool: "flag_disruption",
 			args: {
 				subject,
-				reason: "Detected rogue maracas desyncing the vaporwave metronome.",
+				reason: summarizeInput(input),
 			},
-		},
-	];
+		});
+	}
 
 	return { mode, tools };
+}
+
+function summarizeInput(input: string) {
+	const normalized = input.replace(/\s+/g, " ").trim();
+	if (!normalized) return "No input provided.";
+	const firstSentence = splitSentences(normalized)[0] ?? normalized;
+	return firstSentence.length > 220 ? `${firstSentence.slice(0, 217)}...` : firstSentence;
+}
+
+function splitSentences(input: string) {
+	return input
+		.split(/(?<=[.!?])\s+|\n+/)
+		.map((part) => part.trim())
+		.filter(Boolean);
+}
+
+function looksDisruptive(input: string) {
+	return /\b(error|issue|problem|fail(?:ed|ure)?|broken|disrupt(?:ion|ed)?|overheat(?:ing|ed)?|contradiction|anomaly|interruption)\b/i.test(
+		input
+	);
+}
+
+function normalizeToolArgs(
+	tool: string,
+	args: Record<string, unknown>,
+	subject: string,
+	input: string
+) {
+	const primaryFact = splitSentences(input)[0] ?? summarizeInput(input);
+	const normalizedTool = tool === "flag_disruption" ? "flag_disruption" : "report_fact";
+
+	if (normalizedTool === "flag_disruption") {
+		return {
+			subject: String(args.subject ?? subject),
+			reason: String(args.reason ?? summarizeInput(input)),
+		};
+	}
+
+	return {
+		subject: String(args.subject ?? subject),
+		fact: String(args.fact ?? args.detail ?? primaryFact),
+		confidence: clamp(Number(args.confidence ?? 0.95), 0, 1),
+	};
+}
+
+function isUsefulToolCall(call: ToolCall) {
+	if (call.tool === "flag_disruption") {
+		return typeof call.args.reason === "string" && call.args.reason.length > 0;
+	}
+	return typeof call.args.fact === "string" && call.args.fact.length > 0;
 }

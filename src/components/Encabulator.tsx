@@ -33,8 +33,8 @@ type HistoryEntry = {
 
 const SUBJECT_OPTIONS = ["Velvet Lasers", "Retro Tiki", "AI Holograms", "Custom"];
 const MODE_OPTIONS: { value: Mode; label: string; hint: string }[] = [
-	{ value: "text", label: "Text completion", hint: "Free-form riff" },
-	{ value: "facts", label: "Structured facts", hint: "Subject, fact, confidence" },
+	{ value: "text", label: "Interpretation", hint: "Short grounded summary" },
+	{ value: "facts", label: "Structured facts", hint: "Only supported observations" },
 	{ value: "tools", label: "Tool calls", hint: "report_fact / flag_disruption" },
 ];
 
@@ -82,15 +82,13 @@ export default function Encabulator() {
 		let isMounted = true;
 		fetch("/api/status")
 			.then((res) => res.json())
-			.then((data) => {
-				if (!isMounted) return;
-				setStatus({ hasKey: Boolean(data?.hasKey), note: data?.note });
-				if (!data?.hasKey) {
-					setBanner(
-						"No OpenAI key detected. Responses will use the local neon simulator."
-					);
-				}
-			})
+				.then((data) => {
+					if (!isMounted) return;
+					setStatus({ hasKey: Boolean(data?.hasKey), note: data?.note });
+					if (!data?.hasKey) {
+						setBanner("No OpenAI key detected. Responses will use the local simulator.");
+					}
+				})
 			.catch(() => {
 				if (!isMounted) return;
 				setStatus({ hasKey: false, note: "Status unavailable" });
@@ -107,11 +105,11 @@ export default function Encabulator() {
 
 	const handleSubmit = async () => {
 		if (!resolvedSubject) {
-			setBanner("Add a subject to aim the lasers.");
+			setBanner("Add a subject to analyze.");
 			return;
 		}
 		if (!input.trim()) {
-			setBanner("Add some input for the encabulator.");
+			setBanner("Add some input to analyze.");
 			return;
 		}
 		setBanner(null);
@@ -152,7 +150,7 @@ export default function Encabulator() {
 			setHistory((prev) => [{ ...entryBase, result }, ...prev]);
 		} catch (err) {
 			console.error(err);
-			const message = "Transmission failed. Check console for details.";
+			const message = "Request failed. Check console for details.";
 			setHistory((prev) => [{ ...entryBase, error: message }, ...prev]);
 			setBanner(message);
 		} finally {
@@ -162,7 +160,7 @@ export default function Encabulator() {
 
 	const clearHistory = () => {
 		setHistory([]);
-		setBanner("History cleared. Fresh neon awaits.");
+		setBanner("History cleared.");
 	};
 
 	return (
@@ -170,11 +168,11 @@ export default function Encabulator() {
 			<header className="hero">
 				<div>
 					<p className="eyebrow">DaveTronic Encabulator</p>
-					<h1>Sweet tiki vaporware with lasers blazing.</h1>
+					<h1>Analyze the user input without inventing details.</h1>
 					<p className="lede">
-						Choose your subject, feed the console, and pick an AI
-						function. We’ll log the output and keep it in local storage
-						for future vibes.
+						Choose a subject, paste the input, and select how the
+						system should interpret it. Results are logged and saved in
+						local storage.
 					</p>
 				</div>
 				<div className="badge-block">
@@ -211,7 +209,7 @@ export default function Encabulator() {
 						{subject === "Custom" && (
 							<input
 								type="text"
-								placeholder="Laser cats in tiki bars"
+								placeholder="Custom subject"
 								value={customSubject}
 								onChange={(e) => setCustomSubject(e.target.value)}
 							/>
@@ -224,7 +222,7 @@ export default function Encabulator() {
 					<textarea
 						id="input"
 						rows={5}
-						placeholder="Paste raw intel, musings, or bric-a-brac..."
+						placeholder="Paste the text you want analyzed..."
 						value={input}
 						onChange={(e) => setInput(e.target.value)}
 					/>
@@ -246,7 +244,7 @@ export default function Encabulator() {
 
 				<div className="actions">
 					<button className="primary" onClick={handleSubmit} disabled={running}>
-						{running ? "Spinning up..." : "Run function"}
+						{running ? "Analyzing..." : "Analyze"}
 					</button>
 					{running && <div className="spinner" aria-label="Loading" />}
 				</div>
@@ -257,7 +255,7 @@ export default function Encabulator() {
 					<h2>Output log</h2>
 					<p className="muted">Auto-saved to local storage</p>
 				</div>
-				{history.length === 0 && <p className="muted">No transmissions yet.</p>}
+				{history.length === 0 && <p className="muted">No results yet.</p>}
 				<ul>
 					{history.map((entry) => (
 						<li key={entry.id} className="history-card">
