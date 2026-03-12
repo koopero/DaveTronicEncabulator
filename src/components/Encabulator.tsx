@@ -31,7 +31,7 @@ type HistoryEntry = {
 	timestamp: string;
 };
 
-const SUBJECT_OPTIONS = ["Velvet Lasers", "Retro Tiki", "AI Holograms", "Custom"];
+const SUBJECT_OPTIONS = ["Nick Cage", "Chico", "Custom"];
 const MODE_OPTIONS: { value: Mode; label: string; hint: string }[] = [
 	{ value: "text", label: "Interpretation", hint: "Short grounded summary" },
 	{ value: "facts", label: "Structured facts", hint: "Only supported observations" },

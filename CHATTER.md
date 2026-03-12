@@ -29,3 +29,14 @@
   Testing
 
   - Not run (not requested). Set OPENAI_API_KEY in .env and run npm run dev to try it out.
+
+  › Make sure it works.
+
+  › You're overdramatizing this. The AI's job is to analyze the user's input. Don't make up any more silly facts, only interpret.
+
+  › See the empty files in src/demo? This is where the logic for our api function calls needs to be. Not stacked up in one run.ts like a fucking
+  moron.
+
+  › Should allow multiple tool use.
+
+  
